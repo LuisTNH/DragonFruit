@@ -12,6 +12,8 @@ import { getModelMesh } from '@/supports/autoSupport/meshStore';
 import {
   suggestOrientationForGeometry,
   composeOrientationDelta,
+  leanBackOrientation,
+  DEFAULT_LEAN_BACK_DEG,
   type OrientationObjective,
 } from '@/supports/autoSupport/orientationAdvisor';
 import type { OrientationToastReport } from '@/features/notifications/useEditorToasts';
@@ -69,6 +71,12 @@ const ORIENT = msg`Orient Model`;
 const OPT_SUPPORTS = msg`Fewest Supports`;
 const OPT_HEIGHT = msg`Shortest Print Time`;
 const OPT_SCARRING = msg`Least Scarring`;
+const OPT_LEAN_BACK = msg`Fill Plate (Lean Back)`;
+const LEAN_BACK_ANGLE = msg`Lean Back`;
+const LEAN_BACK_HINT = msg`Stands the model as loaded and leans it back by a fixed angle: front up, supports on the back, small footprint.`;
+
+/** The sweep goals plus the fixed lean-back pose, which needs no sweep. */
+type OrientationGoal = OrientationObjective | 'leanBack';
 const NO_MODEL = msg`Load a model to get an orientation suggestion.`;
 const NO_GEOMETRY = msg`Active model has no readable geometry.`;
 const BLOCKERS = msg`Blockers`;
@@ -112,7 +120,8 @@ export function AutoRotationPanel({ activeModelId, activeModelName, currentRotat
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const brushSizeMm = getSupportBlockerBrushSizeMm();
-  const [objective, setObjective] = React.useState<OrientationObjective>('supports');
+  const [objective, setObjective] = React.useState<OrientationGoal>('supports');
+  const [leanBackDeg, setLeanBackDeg] = React.useState(DEFAULT_LEAN_BACK_DEG);
   // Support-blocker mask version for the active model (drives Clear).
   React.useSyncExternalStore(subscribeSupportBlockers, getSupportBlockersVersion, getSupportBlockersVersion);
   const blockedCount = activeModelId ? getSupportBlockedCount(activeModelId) : 0;
@@ -129,6 +138,21 @@ export function AutoRotationPanel({ activeModelId, activeModelName, currentRotat
       return;
     }
     if (!onApplyRotation) return;
+    if (objective === 'leanBack') {
+      // Fixed pose, no sweep: apply it unless the model already stands so.
+      const target = leanBackOrientation(currentRotation, leanBackDeg);
+      const current = currentRotation ?? { x: 0, y: 0 };
+      if (Math.abs(current.x - target.x) < 1e-6 && Math.abs(current.y - target.y) < 1e-6) {
+        onOrientationReport?.({ status: 'already-optimal', modelName: activeModelName ?? activeModelId });
+        return;
+      }
+      const doApply = () => {
+        onApplyRotation(activeModelId, target);
+        onOrientationReport?.({ status: 'applied', modelName: activeModelName ?? activeModelId });
+      };
+      if (!onBeforeOrientApply || onBeforeOrientApply(doApply)) doApply();
+      return;
+    }
     setBusy(true);
     setOrientationBusy(true);
     // Let the modal paint before the synchronous sweep blocks the thread.
@@ -192,7 +216,7 @@ export function AutoRotationPanel({ activeModelId, activeModelName, currentRotat
         }
       }, 0);
     });
-  }, [activeModelId, activeModelName, currentRotation, objective, onApplyRotation, onOrientationReport, onBeforeOrientApply, _]);
+  }, [activeModelId, activeModelName, currentRotation, objective, leanBackDeg, onApplyRotation, onOrientationReport, onBeforeOrientApply, _]);
 
   return (
     <Card>
@@ -276,13 +300,32 @@ export function AutoRotationPanel({ activeModelId, activeModelName, currentRotat
               <Select
                 style={{ textAlign: 'center', background: 'var(--surface-1)' }}
                 value={objective}
-                onChange={(e) => setObjective(e.target.value as OrientationObjective)}
+                onChange={(e) => setObjective(e.target.value as OrientationGoal)}
                 disabled={busy || !activeModelId}
               >
                 <option value="supports">{_(OPT_SUPPORTS)}</option>
                 <option value="height">{_(OPT_HEIGHT)}</option>
                 <option value="scarring">{_(OPT_SCARRING)}</option>
+                <option value="leanBack">{_(OPT_LEAN_BACK)}</option>
               </Select>
+              {objective === 'leanBack' && (
+                <>
+                  <label className="ui-meta flex justify-between" title={_(LEAN_BACK_HINT)}>
+                    <span>{_(LEAN_BACK_ANGLE)}</span>
+                    <span>{fmt.quantity(leanBackDeg, 0, 'degree')}</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={45}
+                    step={1}
+                    value={leanBackDeg}
+                    onChange={(e) => setLeanBackDeg(parseFloat(e.target.value))}
+                    disabled={busy || !activeModelId}
+                    className="ui-range"
+                  />
+                </>
+              )}
             </div>
           )}
           {blockersActive && (

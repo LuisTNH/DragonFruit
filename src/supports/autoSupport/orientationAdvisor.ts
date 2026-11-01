@@ -768,3 +768,30 @@ export function composeOrientationDelta(
     const qNew = qDelta.multiply(quaternionFromGlobalEuler(currentRotation));
     return new THREE.Euler().setFromQuaternion(qNew, 'ZYX');
 }
+
+/** Default lean of the plate-fill pose: the tilt many resin print farms give minis. */
+export const DEFAULT_LEAN_BACK_DEG = 15;
+const MAX_LEAN_BACK_DEG = 60;
+
+/**
+ * Plate-fill pose: stand the model as loaded, leaned back by a fixed angle so
+ * its top moves toward +Y and its front (−Y) faces slightly up. Supports land
+ * on the back, and the footprint stays close to the upright one, so many
+ * copies fit a plate. Not a sweep: the pose is fixed by design, the way print
+ * farms tilt every mini by the same angle.
+ *
+ * Absolute, not a delta: the lean replaces any X/Y tilt and keeps only the
+ * turntable (Z), so the lean follows the model's own front and applying it
+ * twice changes nothing. Assumes the model was loaded upright, front toward
+ * −Y — the usual export convention for miniatures.
+ */
+export function leanBackOrientation(
+    currentRotation: { z: number } | null | undefined,
+    leanDeg: number = DEFAULT_LEAN_BACK_DEG,
+): THREE.Euler {
+    const lean = Number.isFinite(leanDeg) ? Math.min(MAX_LEAN_BACK_DEG, Math.max(0, leanDeg)) : DEFAULT_LEAN_BACK_DEG;
+    const z = currentRotation && Number.isFinite(currentRotation.z) ? currentRotation.z : 0;
+    // Stored order 'ZYX' is the canonical extrinsic frame (qz · qy · qx, see
+    // composeOrientationDelta): lean about world X first, then the turntable.
+    return new THREE.Euler(-lean * DEG, 0, z, 'ZYX');
+}

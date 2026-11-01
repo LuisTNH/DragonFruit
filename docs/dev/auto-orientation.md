@@ -194,7 +194,14 @@ sizing band remains the base; peel exposure modulates it.
    objective rank, one-click apply with optimize-for dropdown (Fewest Supports /
    Shortest Print Time / Least Scarring), auto-lift reseat above the plate,
    destructive-transform confirm clearing placed supports first, and toast
-   receipts (applied / already-optimal).
+   receipts (applied / already-optimal). The dropdown also offers **Fill Plate
+   (Lean Back)**, which runs no sweep: `leanBackOrientation` stands the model as
+   loaded and leans it back by a fixed angle (default `DEFAULT_LEAN_BACK_DEG`,
+   15°, slider 0–45°), top toward +Y, front (−Y) slightly up, so supports land on
+   the back and the footprint stays near the upright one. It replaces any X/Y
+   tilt and keeps the turntable (Z), so a second apply is already-optimal. This
+   is the fixed tilt resin print farms give every mini to fit a full plate; it
+   assumes the model was loaded upright, front toward −Y.
 2. **M2 — "No supports" painted faces** (shipped): triangle mask with
    paint mode (Blockers button), red overlay, Clear, stroke history;
    heavy finite blocked-contact weight in the search, hard refusal in the

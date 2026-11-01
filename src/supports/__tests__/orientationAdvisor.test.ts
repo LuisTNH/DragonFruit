@@ -5,8 +5,10 @@ import * as THREE from 'three';
 import {
     composeOrientationDelta,
     computeTriangleDetail,
+    DEFAULT_LEAN_BACK_DEG,
     evaluateOrientationCost,
     generateM1Candidates,
+    leanBackOrientation,
     restingPoseCandidates,
     suggestOrientation,
     suggestOrientationForGeometry,
@@ -383,4 +385,37 @@ test('blocked mask never regresses the suggestion', () => {
     const s = suggestOrientation(mesh, { blockedTriangleIndices: [0, 1] });
     assert.ok(s.suggested.cost <= s.baseline.cost, 'never worse than identity');
     assert.equal(s.suggested.blockedAreaMm2, 0, 'winner turns the blocked face away');
+});
+
+test('lean back tilts the top toward +Y and the front up', () => {
+    const q = quaternionFromGlobalEuler(leanBackOrientation(null));
+    const top = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    const front = new THREE.Vector3(0, -1, 0).applyQuaternion(q);
+    const lean = (DEFAULT_LEAN_BACK_DEG * Math.PI) / 180;
+    assert.ok(Math.abs(top.y - Math.sin(lean)) < 1e-9 && Math.abs(top.z - Math.cos(lean)) < 1e-9, `top ${top.toArray()}`);
+    assert.ok(front.z > 0, 'front faces slightly up, supports go on the back');
+});
+
+test('lean back keeps the turntable, drops other tilt and is idempotent', () => {
+    const once = leanBackOrientation(new THREE.Euler(0.4, -0.2, 1.1, 'ZYX'), 20);
+    assert.equal(once.order, 'ZYX');
+    assert.ok(Math.abs(once.x + (20 * Math.PI) / 180) < 1e-12 && once.y === 0 && once.z === 1.1);
+    const twice = leanBackOrientation(once, 20);
+    assert.deepEqual([twice.x, twice.y, twice.z], [once.x, once.y, once.z]);
+});
+
+test('lean back clamps the angle', () => {
+    const deg = (e: THREE.Euler): number => (-e.x * 180) / Math.PI;
+    assert.ok(Math.abs(deg(leanBackOrientation(null, Number.NaN)) - DEFAULT_LEAN_BACK_DEG) < 1e-9);
+    assert.ok(Math.abs(deg(leanBackOrientation(null, 90)) - 60) < 1e-9);
+    assert.equal(deg(leanBackOrientation(null, -5)), 0);
+});
+
+test('a leaned tower keeps a small footprint', () => {
+    const mesh = tallBox();
+    const lean = (-DEFAULT_LEAN_BACK_DEG * Math.PI) / 180;
+    const upright = evaluateOrientationCost(mesh, 0, 0).footprintMm2;
+    const leaned = evaluateOrientationCost(mesh, lean, 0).footprintMm2;
+    const lying = evaluateOrientationCost(mesh, Math.PI / 2, 0).footprintMm2;
+    assert.ok(leaned > upright && leaned < lying / 2, `upright ${upright}, leaned ${leaned}, lying ${lying}`);
 });
