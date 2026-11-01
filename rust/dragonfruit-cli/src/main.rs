@@ -1,7 +1,7 @@
-//! DragonFruit CLI — every pipeline stage observable.
+//! DragonFruit CLI â€” every pipeline stage observable.
 //!
 //! Wraps existing Rust backend functions as CLI subcommands with JSON I/O.
-//! Only exposes operations that have real Rust implementations — scene/support
+//! Only exposes operations that have real Rust implementations â€” scene/support
 //! management lives in TypeScript and is not duplicated here.
 //!
 //! Usage:
@@ -29,7 +29,7 @@ use dragonfruit_slicing_engine::geometry::parse_triangles;
 #[derive(Parser)]
 #[command(
     name = "dragonfruit-cli",
-    about = "DragonFruit pipeline CLI — every stage observable"
+    about = "DragonFruit pipeline CLI â€” every stage observable"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -90,7 +90,7 @@ enum Commands {
 }
 
 // ===========================================================================
-// Mesh subcommands — wraps cli.rs STL I/O + geometry::parse_triangles
+// Mesh subcommands â€” wraps cli.rs STL I/O + geometry::parse_triangles
 // ===========================================================================
 
 #[derive(Subcommand)]
@@ -136,7 +136,7 @@ enum MeshCommands {
 }
 
 // ===========================================================================
-// Island subcommands — wraps islands::rasterize, scan, tracker, pipeline
+// Island subcommands â€” wraps islands::rasterize, scan, tracker, pipeline
 // ===========================================================================
 
 #[derive(Subcommand)]
@@ -177,7 +177,7 @@ enum IslandCommands {
         neighborhood: i32,
     },
 
-    /// Volume calculation + filtering → result.json
+    /// Volume calculation + filtering â†’ result.json
     Analyze {
         #[arg(short, long)]
         input: PathBuf,
@@ -187,7 +187,7 @@ enum IslandCommands {
         min_area: f64,
     },
 
-    /// Full pipeline: STL → islands (all stages)
+    /// Full pipeline: STL â†’ islands (all stages)
     Full {
         input: PathBuf,
         #[arg(short, long)]
@@ -288,17 +288,44 @@ enum IslandCommands {
         #[arg(short, long)]
         output: PathBuf,
     },
+
+    /// The app's combined island scan (voxel islands + mesh minima + overhang
+    /// regions + topple report) on a world-space soup; the JSON `scan_islands_staged` returns
+    Combined {
+        /// World-space triangle soup as raw f32 (positions.bin, 9 floats per triangle)
+        input: PathBuf,
+        /// Output JSON
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long, default_value = "0.05")]
+        layer_height: f64,
+        #[arg(long, default_value = "0.1")]
+        px_mm: f64,
+        #[arg(long, default_value = "0.6")]
+        buffer: f64,
+        #[arg(long, default_value = "4")]
+        connectivity: u8,
+        /// Minima neighbourhood rings (app default 2)
+        #[arg(long)]
+        k: Option<usize>,
+        #[arg(long)]
+        overhang_angle: Option<f32>,
+        #[arg(long)]
+        overhang_px_mm: Option<f32>,
+        #[arg(long)]
+        has_raft: bool,
+    },
 }
 
 // ===========================================================================
-// Slice subcommands — wraps engine::slice_with_progress_v3_to_path
+// Slice subcommands â€” wraps engine::slice_with_progress_v3_to_path
 // ===========================================================================
 
 #[derive(Subcommand)]
 // Parsed once per run; boxing the large variant would need its own `Args` struct.
 #[allow(clippy::large_enum_variant)]
 enum SliceCommands {
-    /// Slice STL or positions.bin → rasterize → encode → archive file
+    /// Slice STL or positions.bin â†’ rasterize â†’ encode â†’ archive file
     Run {
         /// Input file (STL or raw positions.bin from mesh read-stl / scene merge)
         input: PathBuf,
@@ -424,7 +451,7 @@ enum SliceCommands {
 }
 
 // ===========================================================================
-// Print subcommands — wraps Tauri print file ops
+// Print subcommands â€” wraps Tauri print file ops
 // ===========================================================================
 
 #[derive(Subcommand)]
@@ -477,7 +504,7 @@ enum PrintCommands {
 }
 
 // ===========================================================================
-// Mesh command implementations — wraps cli.rs
+// Mesh command implementations â€” wraps cli.rs
 // ===========================================================================
 
 fn cmd_mesh_read_stl(input: &PathBuf, output: &Path) -> Result<(), String> {
@@ -595,7 +622,7 @@ fn cmd_mesh_export_3mf(input: &Path, output: &Path) -> Result<(), String> {
 }
 
 // ===========================================================================
-// Island command implementations — wraps islands::* (unchanged from original)
+// Island command implementations â€” wraps islands::* (unchanged from original)
 // ===========================================================================
 
 fn cmd_rasterize(input: &Path, output: &Path, px_mm: f64, layer_height: f64) -> Result<(), String> {
@@ -865,6 +892,34 @@ fn cmd_analyze(input: &Path, output: &Path, min_area: f64) -> Result<(), String>
 
 // One parameter per command-line flag.
 #[allow(clippy::too_many_arguments)]
+
+/// The app's combined island scan, headless: the same `scan_islands_from_mesh`
+/// the Islands panel runs through `scan_islands_staged`.
+#[allow(clippy::too_many_arguments)]
+fn cmd_island_combined(
+    input: &PathBuf, output: &PathBuf,
+    layer_height: f64, px_mm: f64, buffer: f64, connectivity: u8,
+    k: Option<usize>, overhang_angle: Option<f32>, overhang_px_mm: Option<f32>, has_raft: bool,
+) -> Result<(), String> {
+    let soup = read_positions_bin(input)?;
+    if soup.is_empty() || soup.len() % 9 != 0 {
+        return Err(format!("island combined needs a triangle soup (9 floats per triangle); got {} floats", soup.len()));
+    }
+    let mesh = dragonfruit_mesh_repair::IndexedMesh::from_triangle_soup(&soup, 1e-5);
+    let result = dragonfruit_mesh_scan::minima::scan_islands_from_mesh(
+        &|done| eprintln!("island combined: {done}%"),
+        mesh, None, layer_height, px_mm, buffer, connectivity, k,
+        overhang_angle, overhang_px_mm, Some(has_raft),
+    )?;
+    write_json(output, &result)?;
+    eprintln!(
+        "island combined: {} voxel islands, {} minima, {} overhang regions",
+        result.voxel_islands.len(), result.minima_islands.len(), result.overhang_islands.len(),
+    );
+    Ok(())
+}
+
+
 fn cmd_island_full(
     input: &Path,
     output: &Path,
@@ -1294,7 +1349,7 @@ fn cmd_island_bench(
 }
 
 // ===========================================================================
-// Island RLE debug commands — wraps islands::rle
+// Island RLE debug commands â€” wraps islands::rle
 // ===========================================================================
 
 fn cmd_rle_label(
@@ -1352,7 +1407,7 @@ fn cmd_rle_subtract(mask_a: &Path, mask_b: &Path, output: &Path) -> Result<(), S
 }
 
 // ===========================================================================
-// Slice command implementations — wraps engine::slice_with_progress_v3_to_path
+// Slice command implementations â€” wraps engine::slice_with_progress_v3_to_path
 // ===========================================================================
 
 /// This process's resident memory and CPU time, read the same way on Linux,
@@ -1461,6 +1516,7 @@ fn peak_rss_bytes() -> Option<u64> {
 /// cpu_percent can exceed 100% under parallelism. `samples` is the periodic
 /// RSS/CPU time series gathered during the run. A figure the platform cannot
 /// provide is null.
+
 fn capture_resources(
     wall_s: f64,
     samples: Vec<serde_json::Value>,
@@ -1552,7 +1608,7 @@ fn cmd_slice_run(
     use dragonfruit_slicing_engine::types::SliceJobV3;
 
     // Same flow as Tauri's slice_solid_native_to_temp_path:
-    // load STL or positions.bin → build SliceJobV3 → dispatch to engine
+    // load STL or positions.bin â†’ build SliceJobV3 â†’ dispatch to engine
     // Load STL, positions.bin, or .voxl container
     let is_positions_bin = input
         .extension()
@@ -1602,7 +1658,7 @@ fn cmd_slice_run(
             return Err("Model has zero height".into());
         }
 
-        // Determine output format from extension (same as Tauri: ext → find_encoder)
+        // Determine output format from extension (same as Tauri: ext â†’ find_encoder)
         let ext = output
             .extension()
             .and_then(|e| e.to_str())
@@ -1668,7 +1724,7 @@ fn cmd_slice_run(
         let interval = std::time::Duration::from_millis(sample_interval_ms.max(10));
         let start = Instant::now();
         // Optional sidecar: stream each sample to disk (flushed per line) so the series
-        // survives a kill that prevents the final --json emit — e.g. a cgroup OOM under a
+        // survives a kill that prevents the final --json emit â€” e.g. a cgroup OOM under a
         // MemoryMax cap. Enabled by the DF_RESOURCE_LOG env var (set by the bench harness).
         let log_path = std::env::var_os("DF_RESOURCE_LOG").map(PathBuf::from);
         Some(std::thread::spawn(move || {
@@ -1797,7 +1853,7 @@ fn cmd_slice_run(
     Ok(())
 }
 
-/// Extract layer PNG from ZIP archive — same logic as Tauri's read_print_layer_png
+/// Extract layer PNG from ZIP archive â€” same logic as Tauri's read_print_layer_png
 fn extract_layer_png(archive_path: &PathBuf, layer: u32, output: &PathBuf) -> Result<(), String> {
     if layer == 0 {
         return Err("Layer number must be >= 1".into());
@@ -2073,7 +2129,7 @@ fn cmd_slice_info() {
 }
 
 // ===========================================================================
-// Print command implementations — wraps Tauri temp-artifact ops
+// Print command implementations â€” wraps Tauri temp-artifact ops
 // ===========================================================================
 
 /// Same safety check as Tauri's is_dragonfruit_temp_artifact
@@ -2169,7 +2225,7 @@ fn cmd_print_cleanup(
     max_age_seconds: Option<u64>,
 ) -> Result<(), String> {
     if let Some(p) = path {
-        // Same as Tauri delete_print_temp_file — refuses non-dragonfruit artifacts
+        // Same as Tauri delete_print_temp_file â€” refuses non-dragonfruit artifacts
         if !p.exists() {
             eprintln!("cleanup: file does not exist");
             return Ok(());
@@ -2329,6 +2385,7 @@ fn main() {
             IslandCommands::Batch { .. } => "island batch",
             IslandCommands::RleLabel { .. } => "island rle-label",
             IslandCommands::RleSubtract { .. } => "island rle-subtract",
+            IslandCommands::Combined { .. } => "island combined",
         },
         Commands::Slice { command } => match command {
             SliceCommands::Run { .. } => "slice run",
@@ -2480,6 +2537,7 @@ fn main() {
                 mask_b,
                 output,
             } => cmd_rle_subtract(&mask_a, &mask_b, &output),
+            IslandCommands::Combined { input, output, layer_height, px_mm, buffer, connectivity, k, overhang_angle, overhang_px_mm, has_raft } => cmd_island_combined(&input, &output, layer_height, px_mm, buffer, connectivity, k, overhang_angle, overhang_px_mm, has_raft),
         },
 
         Commands::Slice { command } => match command {
