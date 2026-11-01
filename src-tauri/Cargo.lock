@@ -1874,6 +1874,7 @@ dependencies = [
  "dragonfruit-islands",
  "dragonfruit-mesh-core",
  "dragonfruit-mesh-repair",
+ "dragonfruit-mesh-scan",
  "dragonfruit-organic-cut",
  "dragonfruit-plugin-package",
  "dragonfruit-plugin-sdk",
@@ -1957,6 +1958,19 @@ dependencies = [
  "stepmesh",
  "thiserror 1.0.69",
  "zip",
+]
+
+[[package]]
+name = "dragonfruit-mesh-scan"
+version = "0.1.0"
+dependencies = [
+ "dragonfruit-islands",
+ "dragonfruit-mesh-repair",
+ "dragonfruit-slicing-engine",
+ "log",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
