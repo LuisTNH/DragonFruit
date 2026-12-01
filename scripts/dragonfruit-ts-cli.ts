@@ -26,6 +26,7 @@ import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { basename, resolve, dirname } from 'path';
 import { directionFlag, numberFlag } from './cli/numberFlags';
+import { renderSceneThumbnail } from './cli/sceneThumbnail';
 import { execFileSync } from 'child_process';
 import { createRequire } from 'module';
 import { v4 as uuidv4 } from 'uuid';
@@ -1689,12 +1690,14 @@ async function sceneSlice(args: ReturnType<typeof parseArgs>): Promise<void> {
       + '  [--dither on|off] [--dither-bit-depth N] [--dither-device-gamma G]\n'
       + '  [--raft off|solid|line]                          bake a raft under rooted supports (default: off)\n'
       + '  [--raft-settings <raft.json>]                    full raft settings, as the app stores them (merged over defaults)\n'
+      + '  [--thumbnail <preview.png>|off]                  file header preview (default: rendered from the sliced mesh)\n'
       + '  [--layer-height N] [--build-width-mm N] [--build-depth-mm N]  override the material / printer',
     );
   }
 
   const output = requireFlag(args.flags, 'o');
   const meshDir = optionalFlag(args.flags, 'mesh-dir') ?? dirname(resolve(voxlPath));
+  const thumbnailFlag = optionalFlag(args.flags, 'thumbnail'); // a PNG file, 'off', or rendered
   const raftMode = optionalFlag(args.flags, 'raft') as 'off' | 'solid' | 'line' | undefined;
   if (raftMode !== undefined && raftMode !== 'off' && raftMode !== 'solid' && raftMode !== 'line') {
     throw new Error(`--raft must be off, solid or line (got '${raftMode}')`);
@@ -1859,6 +1862,11 @@ async function sceneSlice(args: ReturnType<typeof parseArgs>): Promise<void> {
   // geometry is sliced.
   let meshPositions: Float32Array;
   let modelTriangleCount: number;
+  // The app hands the encoder its 3D capture; the CLI renders the sliced mesh or reads --thumbnail
+  let thumbnailPngBase64: string | null = null;
+  if (thumbnailFlag !== undefined && thumbnailFlag !== 'off') {
+    thumbnailPngBase64 = readFileSync(resolve(thumbnailFlag)).toString('base64');
+  }
   let maxZMm = 0;
   const raftOn = Boolean(raftSettings) || (raftMode !== undefined && raftMode !== 'off');
   if (job.printer && job.material) {
@@ -1877,6 +1885,12 @@ async function sceneSlice(args: ReturnType<typeof parseArgs>): Promise<void> {
     maxZMm = mesh.meshBounds.maxZ;
     const supportTriangles = meshPositions.length / 9 - modelTriangleCount;
     console.error(`scene slice: ${modelTriangleCount} model + ${supportTriangles} support${raftOn ? '+raft' : ''} triangles`);
+    if (thumbnailFlag === undefined) {
+      const started = Date.now();
+      const png = renderSceneThumbnail(meshPositions, modelTriangleCount);
+      thumbnailPngBase64 = png ? Buffer.from(png).toString('base64') : null;
+      console.error(`scene slice: preview rendered in ${Date.now() - started} ms`);
+    }
   } else {
     if (raftOn) throw new Error('--raft / --raft-settings need a printer; pass --printer');
     const totalFloats = modelInputs.reduce((sum, m) => sum + m.positions.length, 0);
@@ -1917,6 +1931,7 @@ async function sceneSlice(args: ReturnType<typeof parseArgs>): Promise<void> {
   const run = sliceJob.buildSceneSliceRun(job, {
     maxZMm,
     modelTriangleCount,
+    thumbnailPngBase64,
     models: visibleModels.map((model) => ({
       id: model.id,
       name: model.name,

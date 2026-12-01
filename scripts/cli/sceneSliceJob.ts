@@ -246,6 +246,11 @@ export type SceneSliceGeometry = {
    * geometry and the engine treats it as one piece.
    */
   modelTriangleCount?: number;
+  /**
+   * Preview picture for the file header (PNG, base64), as the app passes its
+   * 3D capture. Omitted: the encoder draws only its gradient background.
+   */
+  thumbnailPngBase64?: string | null;
 };
 
 export type SceneSliceRun = {
@@ -316,6 +321,7 @@ export function buildSceneSliceRun(
   // 0 lets `slice run` treat the whole mesh as model geometry.
   const payload = toNativeMetadataPayload({
     ...buildNativeSliceJob(assembled, { pngCompressionMode: 'auto', aaOnSupportsFallback: false, modelTriangleCount: geometry.modelTriangleCount ?? 0 }),
+    exportThumbnailPngBase64: geometry.thumbnailPngBase64 ?? null,
     trianglesXYZ: new Float32Array(0),
   });
   return {

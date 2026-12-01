@@ -54,7 +54,8 @@ const AA_SCENARIOS: AaScenario[] = [
 /**
  * Fields that are not the job's to decide: the mesh transport and the model
  * triangle count (slice run reads both from the mesh it loads), and the
- * thumbnail and output path, which the CLI does not produce.
+ * output path, and the thumbnail (the app captures its 3D view, the CLI
+ * renders the sliced mesh; see cliSceneThumbnail.test.ts).
  */
 const NOT_COMPARED = new Set([
   'model_triangle_count',
