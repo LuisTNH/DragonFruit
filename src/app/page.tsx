@@ -67,7 +67,7 @@ import {
 } from '@/components/controls/ArrangePanel';
 import { DuplicatePanel, type DuplicateLayoutMode } from '../components/controls/DuplicatePanel';
 import { CrossSliderPanel } from '@/components/controls/CrossSliderPanel';
-import { contactEndpointsFor, countSupportCollections, knotHostId, spanKnotHostType, getSupportTypeDescriptor, MODEL_ID_COLLECTION_KEYS, SUPPORT_COLLECTION_KEYS, SUPPORT_TYPES, updateSupportEntity, type SupportCollectionKey } from '@/supports/supportTypeRegistry';
+import { contactEndpointsFor, countSupportCollections, knotHostId, spanKnotHostType, getSupportTypeDescriptor, SUPPORT_COLLECTION_KEYS, SUPPORT_TYPES, updateSupportEntity, type SupportCollectionKey } from '@/supports/supportTypeRegistry';
 import { LayerSlider } from '@/components/controls/LayerSlider';
 import { PrintingLayerGpuPreview } from '@/components/controls/PrintingLayerGpuPreview';
 import { SupportSidebar } from '@/supports/Settings/SupportSidebar';
@@ -100,6 +100,7 @@ import {
   buildSelectionPositionUpdates,
   getSelectionPositionOrigin,
 } from '@/features/scene/selectionPosition';
+import { modelsMovingWith, supportsFollowGesture, supportsFollowTransform, supportsOfModels } from '@/features/scene/modelTransformRule';
 import {
   resetSelectionTransforms,
   rotateSelectionFromActive,
@@ -402,7 +403,7 @@ import { getFinalSocketPosition } from '@/supports/SupportPrimitives/ContactCone
 import { getBezierPointAtT } from '@/supports/Curves/BezierUtils';
 import { computePlateAndSceneSupportResinMl } from '@/features/printing/supportResinVolume';
 import { sumScaledResinMl, useModelBaseResinMl, type ScaledResinSum } from '@/features/printing/useModelBaseResinMl';
-import { getSupportsForModel, modelIdOfParentShaft } from '@/supports/PlacementLogic/SupportModelLinker';
+import { modelIdOfParentShaft } from '@/supports/PlacementLogic/SupportModelLinker';
 import { buildProjectedCrossSectionZRange } from '@/features/slicing/rasterLayerZipExport';
 import { resolveCompositeMaterialLabel, resolveMaterialFamilyNameLabel } from '@/utils/materialLabel';
 
@@ -2676,15 +2677,13 @@ export default function Home() {
   // type still reports its supports.
   const getSupportPrimitiveCountForModel = React.useCallback((modelId: string | null | undefined) => {
     if (!modelId) return 0;
-
-    const supportIds = getSupportsForModel(getSupportSnapshot(), modelId);
-    return MODEL_ID_COLLECTION_KEYS.reduce((total, key) => total + supportIds[key].length, 0);
+    return supportsOfModels({ supports: getSupportSnapshot(), modelIds: [modelId] })[0]?.count ?? 0;
   }, []);
 
   /**
    * Asks before a transform that would invalidate supports. `modelIds` defaults to the active
-   * model; a selection edit passes the whole selection, so the prompt counts, and the
-   * confirmation deletes, the supports of every model it is about to change.
+   * model; a transform passes every model it moves (`modelsMovingWith`), so the prompt counts,
+   * and the confirmation deletes, the supports of each.
    */
   const requestDestructiveTransformSupportDeletion = React.useCallback((
     operationLabel: string,
@@ -2695,9 +2694,10 @@ export default function Home() {
     if (targetIds.length === 0) return true;
     if (pendingDestructiveTransform) return false;
 
-    const supportedIds = targetIds.filter((modelId) => getSupportPrimitiveCountForModel(modelId) > 0);
-    if (supportedIds.length === 0) return true;
-    const supportCount = supportedIds.reduce((total, modelId) => total + getSupportPrimitiveCountForModel(modelId), 0);
+    const supported = supportsOfModels({ supports: getSupportSnapshot(), modelIds: targetIds });
+    if (supported.length === 0) return true;
+    const supportedIds = supported.map((entry) => entry.modelId);
+    const supportCount = supported.reduce((total, entry) => total + entry.count, 0);
 
     const firstModel = scene.models.find((model) => model.id === supportedIds[0]);
     setPendingDestructiveTransform({
@@ -2709,7 +2709,7 @@ export default function Home() {
       operationLabel,
     });
     return false;
-  }, [_, getSupportPrimitiveCountForModel, pendingDestructiveTransform, scene.activeModelId, scene.mode, scene.models]);
+  }, [_, pendingDestructiveTransform, scene.activeModelId, scene.mode, scene.models]);
 
   const requestDestructiveTransformSupportDeletionWithContinuation = React.useCallback((
     operationLabel: string,
@@ -8954,10 +8954,11 @@ export default function Home() {
     const targetIds = getSelectionTargetIds();
     if (!activeModel || !targetIds.includes(activeModel.id)) return;
 
-    const current = activeModel.transform.rotation;
-    const EPS = 1e-6;
-    const hasDestructiveRotate = Math.abs(x - current.x) > EPS || Math.abs(y - current.y) > EPS;
-    if (hasDestructiveRotate && !requestDestructiveTransformSupportDeletion('Rotate X/Y', targetIds)) return;
+    const supportsFollow = supportsFollowTransform({
+      before: activeModel.transform,
+      after: { rotation: { x, y, z }, scale: activeModel.transform.scale },
+    });
+    if (!supportsFollow && !requestDestructiveTransformSupportDeletion('Rotate X/Y', modelsMovingWith({ models: scene.models, modelIds: targetIds }))) return;
 
     ensurePendingSelectionHistory(targetIds, 'rotate');
     applySelectionPositionUpdates(rotateSelectionFromActive(
@@ -8973,6 +8974,7 @@ export default function Home() {
     getSelectionTargetIds,
     requestDestructiveTransformSupportDeletion,
     scene.activeModel,
+    scene.models,
     selectionRotationMode,
   ]);
 
@@ -9014,7 +9016,11 @@ export default function Home() {
       || Math.abs(y - current.y) > EPS
       || Math.abs(z - current.z) > EPS;
     if (!hasScaleChange || x <= 0 || y <= 0 || z <= 0) return;
-    if (!requestDestructiveTransformSupportDeletion('Scale XYZ', targetIds)) return;
+    const supportsFollow = supportsFollowTransform({
+      before: activeModel.transform,
+      after: { rotation: activeModel.transform.rotation, scale: { x, y, z } },
+    });
+    if (!supportsFollow && !requestDestructiveTransformSupportDeletion('Scale XYZ', modelsMovingWith({ models: scene.models, modelIds: targetIds }))) return;
 
     ensurePendingSelectionHistory(targetIds, 'scale');
     const beforeEntries = getPendingSelectionStartEntries(targetIds);
@@ -9031,17 +9037,22 @@ export default function Home() {
     holdSelectionBottoms,
     requestDestructiveTransformSupportDeletion,
     scene.activeModel,
+    scene.models,
   ]);
 
   const handleResetSelectedModels = React.useCallback((reset: 'rotation' | 'scale') => {
     const targetIds = getSelectionTargetIds();
     if (targetIds.length === 0) return;
-    const operationLabel = reset === 'rotation' ? _(msg`Reset Rotation`) : _(msg`Reset Scale`);
-    if (!requestDestructiveTransformSupportDeletion(operationLabel, targetIds)) return;
-
-    commitPendingSelectionPositionHistory();
     const beforeEntries = getSelectionTransformEntries(targetIds);
     const resetEntries = resetSelectionTransforms(beforeEntries, { [reset]: true });
+    const supportsFollow = resetEntries.every((entry, index) => supportsFollowTransform({
+      before: beforeEntries[index].transform,
+      after: entry.transform,
+    }));
+    const operationLabel = reset === 'rotation' ? _(msg`Reset Rotation`) : _(msg`Reset Scale`);
+    if (!supportsFollow && !requestDestructiveTransformSupportDeletion(operationLabel, modelsMovingWith({ models: scene.models, modelIds: targetIds }))) return;
+
+    commitPendingSelectionPositionHistory();
     if (reset === 'rotation') islands.clearScanData();
     applySelectionPositionUpdates(holdSelectionBottoms(resetEntries, beforeEntries));
   }, [
@@ -9053,6 +9064,7 @@ export default function Home() {
     islands,
     requestDestructiveTransformSupportDeletion,
     holdSelectionBottoms,
+    scene.models,
   ]);
 
   const selectionPositionOrigin = React.useMemo(() => {
@@ -9213,21 +9225,19 @@ export default function Home() {
       supportDragResetSecondRafRef.current = null;
     }
 
-    // The gizmo moves the whole selection, so it asks about every selected model's supports.
-    const destructiveTargetIds = scene.selectedModelIds.length > 1
-      ? resolveModelActionTargetIds({
-          modelIds: scene.models.map((model) => model.id),
-          selectedModelIds: scene.selectedModelIds,
-          activeModelId: scene.activeModelId,
-        })
-      : undefined;
-    if (operation === 'rotate' && (details?.axis === 'x' || details?.axis === 'y')) {
-      const proceed = requestDestructiveTransformSupportDeletion('Rotate X/Y', destructiveTargetIds);
-      if (!proceed) return false;
-    }
-
-    if (operation === 'scale') {
-      const proceed = requestDestructiveTransformSupportDeletion('Scale XYZ', destructiveTargetIds);
+    // The gizmo moves the whole selection and its link groups, so it asks about all their supports.
+    if (!supportsFollowGesture({ operation, axis: details?.axis })) {
+      const gizmoTargetIds = scene.selectedModelIds.length > 1
+        ? resolveModelActionTargetIds({
+            modelIds: scene.models.map((model) => model.id),
+            selectedModelIds: scene.selectedModelIds,
+            activeModelId: scene.activeModelId,
+          })
+        : (scene.activeModelId ? [scene.activeModelId] : []);
+      const movingIds = modelsMovingWith({ models: scene.models, modelIds: gizmoTargetIds });
+      const proceed = operation === 'scale'
+        ? requestDestructiveTransformSupportDeletion('Scale XYZ', movingIds)
+        : requestDestructiveTransformSupportDeletion('Rotate X/Y', movingIds);
       if (!proceed) return false;
     }
 

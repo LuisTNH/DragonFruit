@@ -11,6 +11,7 @@ import type { useSceneCollectionManager } from '@/features/scene/useSceneCollect
 import type { useTransformManager } from '@/features/transform/useTransformManager';
 import type { useArrangeManager } from '@/features/scene/arrange/useArrangeManager';
 import type { SelectionRotationMode } from '@/features/scene/selectionTransform';
+import { modelsMovingWith, supportsFollowTransform } from '@/features/scene/modelTransformRule';
 import { registerPanelStack } from '@/components/layout/FloatingPanelStack';
 
 export type PreparePanelStackProps = {
@@ -52,7 +53,7 @@ export type PreparePanelStackProps = {
   orientationPanel: Omit<React.ComponentProps<typeof AutoRotationPanel>, 'blockersActive' | 'onToggleBlockers'> | null;
 
   ensurePendingTransformHistoryForActiveModel: (operation: 'move' | 'rotate' | 'scale') => void;
-  requestDestructiveTransformSupportDeletion: (operationLabel: string) => boolean;
+  requestDestructiveTransformSupportDeletion: (operationLabel: string, modelIds?: readonly string[]) => boolean;
   handleRotationComplete: () => void;
   /** Whether every selected model stands clear of the plate. */
   autoLift: boolean;
@@ -238,16 +239,21 @@ export function PreparePanelStack({
           onRotationChange={isMultiSelection ? handleRotateSelectedModels : (x, y, z) => {
             const current = transformMgr.transform.rotation;
             const EPS = 1e-6;
-            const hasDestructiveRotate = Math.abs(x - current.x) > EPS
-              || Math.abs(y - current.y) > EPS;
+            const supportsFollow = supportsFollowTransform({
+              before: transformMgr.transform,
+              after: { rotation: { x, y, z }, scale: transformMgr.transform.scale },
+            });
 
-            const hasAnyRotateDelta = hasDestructiveRotate || Math.abs(z - current.z) > EPS;
+            const hasAnyRotateDelta = !supportsFollow || Math.abs(z - current.z) > EPS;
             if (hasAnyRotateDelta) {
               ensurePendingTransformHistoryForActiveModel('rotate');
             }
 
-            if (hasDestructiveRotate) {
-              const proceed = requestDestructiveTransformSupportDeletion('Rotate X/Y');
+            if (!supportsFollow) {
+              const proceed = requestDestructiveTransformSupportDeletion(
+                'Rotate X/Y',
+                modelsMovingWith({ models: scene.models, modelIds: scene.activeModelId ? [scene.activeModelId] : [] }),
+              );
               if (!proceed) return;
             }
 

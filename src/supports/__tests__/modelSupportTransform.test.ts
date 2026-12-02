@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as THREE from 'three';
 
-import { linkedPeerTransform, linkedScaleBreaks, linkedUpdatesBreakScale } from '@/features/scene/linkedPeerTransform';
+import { linkedPeerTransform, linkedScaleBreaks, linkedUpdatesBreakScale } from '@/features/scene/modelTransformRule';
 import { DEFAULT_TIP_PROFILE } from '../SupportPrimitives/ContactCone/types';
 import { withModelSupportsTransformed } from '../modelSupportPayload';
 import { payloadRecords } from '../PlacementLogic/SupportModelLinker';

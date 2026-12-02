@@ -39,8 +39,6 @@ import {
   readPlateOriginMode,
 } from '../src/features/scene/plates/plateCascade';
 import { computePlateFrames, plateSliceScope, resolveModelPlateId, type PlateSliceScope } from '../src/features/scene/plates/plateLayout';
-import { linkedPeerTransform, linkedScaleBreaks } from '../src/features/scene/linkedPeerTransform';
-import { withModelSupportsTransformed } from '../src/supports/modelSupportPayload';
 import type {
   BuildVoxlDocumentInput,
   PrecompressedChunk,
@@ -65,6 +63,7 @@ import type { KickstandBuildResult } from '../src/supports/SupportTypes/Kickstan
 import type { AaPreset } from '../src/features/slicing/autoAaPhysics';
 import type { SceneSliceModelInput } from './cli/sceneSliceMesh';
 import { removeModelFromDocument } from './cli/sceneRemoveModel';
+import { transformModelInDocument } from './cli/sceneTransformModel';
 import { transformProblem } from './cli/transformLimits';
 import type { RaftSettings } from '../src/supports/Rafts/Crenelated/RaftTypes';
 
@@ -408,81 +407,34 @@ async function sceneListModels(args: ReturnType<typeof parseArgs>): Promise<void
   }
 }
 
-/** A file's model transform as the math objects the support rule reads. */
-function threeTransform(t: Pick<VoxlModelEntry['transform'], 'position' | 'rotation' | 'scale'>) {
-  return {
-    position: new THREE.Vector3(t.position.x, t.position.y, t.position.z),
-    rotation: eulerFromGlobalEuler(t.rotation),
-    scale: new THREE.Vector3(t.scale.x, t.scale.y, t.scale.z),
-  };
-}
-
 async function sceneTransformModel(args: ReturnType<typeof parseArgs>): Promise<void> {
   const voxlPath = args.positional[0];
   if (!voxlPath) throw new Error('Usage: scene transform-model <scene.voxl> --id <id>');
 
   const doc = await loadVoxl(voxlPath);
   const id = requireFlag(args.flags, 'id');
-  const model = doc.models.find((m) => m.id === id);
-  if (!model) throw new Error(`Model '${id}' not found`);
-
   const posStr = optionalFlag(args.flags, 'position');
   const rotStr = optionalFlag(args.flags, 'rotate');
   const scaleStr = optionalFlag(args.flags, 'scale');
 
-  const target = {
-    position: posStr ? parseVec3(posStr) : model.transform.position,
-    rotation: rotStr ? parseVec3(rotStr) : model.transform.rotation,
-    scale: scaleStr ? parseVec3(scaleStr) : model.transform.scale,
-  };
-  const targetProblem = transformProblem(target);
-  if (targetProblem) throw new Error(`transform-model: ${targetProblem}`);
-  const startProblem = transformProblem(model.transform);
-  if (startProblem) throw new Error(`Model '${id}' cannot move from where the file has it: ${startProblem}`);
-
-  // Supports follow, and a link group moves together, as in the app. A plate
-  // lock lives in the session rather than the file, so there is none to honour.
-  const before = threeTransform(model.transform);
-  const after = threeTransform(target);
-  const moves = [
-    { entry: model, before, after },
-    ...doc.models
-      .filter((peer) => model.linkGroupId && peer.linkGroupId === model.linkGroupId && peer.id !== id)
-      .map((peer) => {
-        const peerBefore = threeTransform(peer.transform);
-        return { entry: peer, before: peerBefore, after: linkedPeerTransform({ peerBefore, before, after }) };
-      }),
-  ];
-  for (const { entry, before: from, after: to } of moves) {
-    if (entry !== model && linkedScaleBreaks(from.scale, to.scale)) {
-      throw new Error(`--scale would take linked model '${entry.id}' to 0 or flip it: a link group moves by the same change`);
-    }
-    const peerProblem = transformProblem(entry.transform) ?? transformProblem(to);
-    if (entry !== model && peerProblem) throw new Error(`Linked model '${entry.id}' cannot move: ${peerProblem}`);
-  }
-  const movedRecords = new Set<string>();
-  for (const { entry, before: from, after: to } of moves) {
-    doc.supports = withModelSupportsTransformed({
-      payload: doc.supports,
-      modelId: entry.id,
-      beforeTransform: from,
-      afterTransform: to,
-      movedRecords,
-    }).payload;
-    entry.transform = {
-      ...entry.transform,
-      position: { x: to.position.x, y: to.position.y, z: to.position.z },
-      rotation: { ...entry.transform.rotation, x: to.rotation.x, y: to.rotation.y, z: to.rotation.z },
-      scale: { x: to.scale.x, y: to.scale.y, z: to.scale.z },
-    };
-  }
+  const { deletedSupports } = transformModelInDocument({
+    doc,
+    modelId: id,
+    target: {
+      position: posStr ? parseVec3(posStr) : undefined,
+      rotation: rotStr ? parseVec3(rotStr) : undefined,
+      scale: scaleStr ? parseVec3(scaleStr) : undefined,
+    },
+    deleteSupports: args.flags['delete-supports'] === true,
+  });
 
   await saveVoxl(voxlPath, doc);
 
+  const model = doc.models.find((m) => m.id === id)!;
   if (jsonOutput(args.flags)) {
-    console.log(JSON.stringify({ id, transform: model.transform }, null, 2));
+    console.log(JSON.stringify({ id, transform: model.transform, deletedSupports }, null, 2));
   } else {
-    console.error(`transform-model: ${id}`);
+    console.error(`transform-model: ${id}${deletedSupports > 0 ? ` (deleted ${deletedSupports} supports)` : ''}`);
   }
 }
 
@@ -1260,7 +1212,7 @@ async function sceneExportStl(args: ReturnType<typeof parseArgs>): Promise<void>
 // ---------------------------------------------------------------------------
 
 import * as THREE from 'three';
-import { eulerFromGlobalEuler, quaternionFromGlobalEuler } from '../src/utils/rotation';
+import { quaternionFromGlobalEuler } from '../src/utils/rotation';
 import {
   computeHighPrecisionArrangeUpdates,
   type ArrangeModel,

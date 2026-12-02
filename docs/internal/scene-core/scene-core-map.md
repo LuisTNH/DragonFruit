@@ -301,7 +301,7 @@ Each user-level GUI operation against the TypeScript CLI. **Full** = same rule, 
 | Models | Model colour | — | **Missing** | |
 | Models | Mark as support (designation) | — | **Missing** | Affects slicing. |
 | Models | Link / unlink models | — | **Missing** | |
-| Transform | Move / rotate / scale | scene transform-model | **Partial** | CLI overwrites the vector: no supports (issue #936), no link peers, no plateId restamp, no lock. |
+| Transform | Move / rotate / scale | scene transform-model | **Partial** | Supports and link peers follow, and a tilt or resize refuses without `--delete-supports`, through `modelTransformRule.ts` as in the app (#936). No plateId restamp, no lock. |
 | Transform | Center on plate | scene center-xy | **Partial** | CLI sets 0,0; app uses plate centre/origin mode and keeps multi-select layout. |
 | Transform | Drop / lift to plate | scene place-on-platform | **Partial** | CLI uses raw mesh min Z, ignores rotation/scale/lift (B8). |
 | Transform | Auto orient / place on face / mirror | — | **Missing** | |
