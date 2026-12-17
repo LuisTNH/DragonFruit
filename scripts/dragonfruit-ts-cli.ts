@@ -21,7 +21,6 @@
 // so the imports below are resolved one after another, after this has run.
 import './test-unit/register.mjs';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from 'fs';
-import { readFileSync, writeFileSync, statSync, mkdtempSync, rmSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
@@ -1602,17 +1601,6 @@ function parseBinaryStl(data: Buffer): Float32Array {
  * For VOXL scene slicing, rotation/scale in the scene transform are Euler radians.
  * This handles translation; full matrix transform would need quaternion math.
  */
-/** A fresh scratch directory under the OS temp dir (not `/tmp`, which Windows lacks). */
-function makeTempDir(prefix: string): string {
-  return mkdtempSync(resolve(tmpdir(), prefix));
-}
-
-/** The release build of the Rust CLI beside this script, with the platform's extension. */
-function rustCliPath(): string {
-  const exe = process.platform === 'win32' ? 'dragonfruit-cli.exe' : 'dragonfruit-cli';
-  return resolve(dirname(fileURLToPath(import.meta.url)), '../rust/dragonfruit-cli/target/release', exe);
-}
-
 function applyTranslation(positions: Float32Array, tx: number, ty: number, tz: number): void {
   for (let i = 0; i < positions.length; i += 3) {
     positions[i] += tx;
