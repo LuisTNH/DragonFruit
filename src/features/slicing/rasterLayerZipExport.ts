@@ -17,6 +17,7 @@ import { buildRaftMeshesForCircles } from '@/supports/Rafts/Crenelated/geometry/
 import { raftBandTopMm } from '@/supports/Rafts/Crenelated/geometry/computeRaftFootprint';
 import type { ContactDisk, Segment, Vec3 } from '@/supports/types';
 import { getContactBall, getFinalSocketPosition } from '@/supports/SupportPrimitives/ContactCone/contactConeUtils';
+import type { ContactCone } from '@/supports/SupportPrimitives/ContactCone/types';
 import { calculateDiskThickness, getDiskCenter, getDiskRotation } from '@/supports/SupportPrimitives/ContactDisk/contactDiskUtils';
 import { getBezierPointAtT } from '@/supports/Curves/BezierUtils';
 import { resolveSegmentEndpoints, type ShaftEntity } from '@/supports/SupportPrimitives/Knot/segmentEndpoints';
@@ -696,7 +697,7 @@ function appendSegmentPrimitive(
   start: THREE.Vector3,
   end: THREE.Vector3,
   diameter: number,
-  segment?: { type?: string; controlPoint1?: { x: number; y: number; z: number }; controlPoint2?: { x: number; y: number; z: number } },
+  segment?: { type?: string; controlPoint1?: Vec3; controlPoint2?: Vec3 },
   tessellation?: { shaftRadialSegments?: number; bezierRadialSegments?: number; bezierSteps?: number },
 ): void {
   const radius = Math.max(0.001, diameter * 0.5);
@@ -733,18 +734,12 @@ function appendSegmentPrimitive(
 
 function appendContactConePrimitive(
   sink: TriangleSink,
-  cone: {
-    pos: { x: number; y: number; z: number };
-    normal: { x: number; y: number; z: number };
-    surfaceNormal?: { x: number; y: number; z: number };
-    diskLengthOverride?: number;
-    profile: { contactDiameterMm: number; bodyDiameterMm: number; type?: string; diskThicknessMm?: number; maxStandoffMm?: number; standoffAngleThreshold?: number; penetrationMm?: number };
-  },
+  cone: ContactCone,
   radialSegments = 12,
   penetrationMm = 0,
   tipScale = 1,
 ): void {
-  const socket = getFinalSocketPosition(cone as any);
+  const socket = getFinalSocketPosition(cone);
   const effectiveNormal = cone.surfaceNormal ?? cone.normal;
   const start = new THREE.Vector3(
     cone.pos.x - effectiveNormal.x * penetrationMm,
@@ -764,7 +759,7 @@ function appendContactConePrimitive(
   g.dispose();
 
   // A `sphere` contact carries its break-off ball (getContactBall).
-  const ball = getContactBall(cone as any, penetrationMm);
+  const ball = getContactBall(cone, penetrationMm);
   if (ball) {
     const segments = Math.max(4, Math.floor(radialSegments));
     const sphere = new THREE.SphereGeometry(ball.radius, segments, Math.max(3, Math.floor(segments * 0.75)));
@@ -990,7 +985,7 @@ export function buildSupportAndRaftWorldTriangles(
           new THREE.Vector3(endpoints.start.x, endpoints.start.y, endpoints.start.z),
           new THREE.Vector3(endpoints.end.x, endpoints.end.y, endpoints.end.z),
           Math.max(0.05, seg.diameter),
-          seg as any,
+          seg,
           segmentTessellation,
         );
 
@@ -1011,7 +1006,7 @@ export function buildSupportAndRaftWorldTriangles(
           new THREE.Vector3(hostKnot.pos.x, hostKnot.pos.y, hostKnot.pos.z),
           new THREE.Vector3(endKnot.pos.x, endKnot.pos.y, endKnot.pos.z),
           (startHostDia + endHostDia) * 0.5,
-          entity.curve as any,
+          entity.curve as Segment,
           segmentTessellation,
         );
       }
@@ -1023,7 +1018,7 @@ export function buildSupportAndRaftWorldTriangles(
         if (kind === 'disk') {
           appendContactDiskPrimitive(sink, contact as ContactDisk, tessellation.contactConeRadialSegments, tipPenetrationMm, tipScale);
         } else {
-          appendContactConePrimitive(sink, contact as any, tessellation.contactConeRadialSegments, tipPenetrationMm, tipScale);
+          appendContactConePrimitive(sink, contact as ContactCone, tessellation.contactConeRadialSegments, tipPenetrationMm, tipScale);
         }
       }
     }
