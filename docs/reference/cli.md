@@ -285,7 +285,7 @@ penetration resolves against the printer/material the job already activated in
 the profile store, so it matches the GUI. `--raft off|solid|line` adds a raft
 under rooted supports (default `off`): the VOXL does not record a raft choice,
 so it is opt-in here. `--raft-settings <raft.json>` feeds the full raft settings
-the way the app stores them (thickness, wall, chamfer, line width/height,
+the way the app stores them (thickness, wall, chamfer, vent holes, line width/height,
 margins — merged over the defaults), the same JSON-fed path `--printer` uses;
 `--raft` then overrides just the bottom mode. Supports and rafts need a printer;
 without `--printer` only the model geometry is sliced.

@@ -13,6 +13,9 @@ export interface RaftSettings {
   crenulationSpacing: number;  // mm
   lineWidthMm: number;         // mm
   lineHeightMm: number;        // mm
+  ventHolesEnabled: boolean;   // Holes through the solid plate
+  ventHoleDiameterMm: number;  // mm
+  ventHoleSpacingMm: number;   // mm - centre to centre
   showFootprintBorder: boolean; // Show combined model+raft footprint border
   footprintBorderMargin: number; // mm - margin beyond raft/model edge
 }

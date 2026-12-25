@@ -23,6 +23,8 @@ export interface RaftMeshesForCirclesInput {
   raft: RaftSettings;
   /** Model footprints the raft has to clear; null or empty means nothing in the way. */
   clearance?: readonly PolygonWithHoles[] | null;
+  /** Feet that stand on the raft without shaping its footprint; vent holes spare them too. */
+  feet?: readonly SupportBaseCircle[];
 }
 
 /** The raft meshes this cluster prints; empty when nothing stands on the plate. */
@@ -30,8 +32,9 @@ export function buildRaftMeshesForCircles({
   circles,
   raft,
   clearance,
+  feet,
 }: RaftMeshesForCirclesInput): THREE.Mesh[] {
-  const parts = buildRaftFootprintMeshes({ circles, raft, clearance });
+  const parts = buildRaftFootprintMeshes({ circles, raft, clearance, feet });
   const meshes: THREE.Mesh[] = [];
 
   if (parts.baseMesh) {

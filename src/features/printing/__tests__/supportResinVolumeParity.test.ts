@@ -133,3 +133,45 @@ test('the estimate matches the sliced supports with the raft off', () => {
         resetStore();
     }
 });
+
+test('vent holes take the same resin off the slice and the estimate, and spare a stump', () => {
+    const corners = [[-15, -15], [15, -15], [15, 15], [-15, 15]].map(([x, y], i) => {
+        const root = createRoot(`r${i}`, x);
+        root.transform.pos.y = y;
+        return root;
+    });
+    const state = withRoots(corners);
+    const vented = { ...DEFAULT_RAFT_SETTINGS, ventHolesEnabled: true };
+    const plate = (raft: typeof DEFAULT_RAFT_SETTINGS) => {
+        install(state, raft);
+        return exportedMl(buildSupportAndRaftWorldTriangles(new Set([MODEL_ID]), undefined, 0, []));
+    };
+    const lost = () => {
+        const sliced = plate(DEFAULT_RAFT_SETTINGS) - plate(vented);
+        const estimated = estimateMl(state, DEFAULT_RAFT_SETTINGS) - estimateMl(state, vented);
+        assert.ok(Math.abs(sliced - estimated) < 1e-6, `sliced ${sliced} ml, estimated ${estimated} ml`);
+        return sliced;
+    };
+
+    try {
+        const withoutStump = lost();
+        assert.ok(withoutStump > 0);
+
+        // Its base is no `Roots` record, so the raft footprint does not see it.
+        state.stumps.s1 = {
+            id: 's1',
+            typeId: 'stump',
+            modelId: MODEL_ID,
+            rootPos: { x: 0, y: 0, z: 0 },
+            rootHeight: 1,
+            rootBaseDiameter: 2,
+            rootTopDiameter: 1,
+            segments: [],
+            joint: { id: 'sj', pos: { x: 0, y: 0, z: 1 }, diameter: 1.2 },
+        } as unknown as SupportCollections['stumps'][string];
+        const holeMl = (32 / 2) * 1.5 ** 2 * Math.sin((2 * Math.PI) / 32) * vented.thickness / 1000;
+        assert.ok(Math.abs(withoutStump - lost() - holeMl) < 1e-6, 'the hole under the stump closes');
+    } finally {
+        resetStore();
+    }
+});

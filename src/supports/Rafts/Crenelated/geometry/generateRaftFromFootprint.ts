@@ -4,10 +4,11 @@ import type { RaftSettings, SupportBaseCircle } from '../RaftTypes';
 import { generateChamferedBase } from './generateChamferedBase';
 import { generatePerimeterWall } from './generatePerimeterWall';
 import { generateCrenelatedWallManual } from './generateCrenelatedWallManual';
-import { insetConvexPolygon } from './insetConvexPolygon';
+import { insetRingForSolidSide } from './insetRingForSolidSide';
 import { signedArea2d } from './signedArea2d';
 import { computeRaftFootprintPolygons, raftWallBaseHeightMm } from './computeRaftFootprint';
-import type { PolygonWithHoles } from './polygonSet2d';
+import { polygonSetAreaMm2, type PolygonWithHoles } from './polygonSet2d';
+import { computeRaftVentHoles, cutRaftVentHoles } from './raftVentHoles';
 
 /**
  * Raft meshes from a footprint polygon set (see `computeRaftFootprint.ts`).
@@ -40,27 +41,40 @@ function clampAngle(angle: number): number {
 }
 
 /**
- * Move a ring toward the solid by `distanceMm` (holes grow outward instead of
- * shrinking) with a clamped miter, so a tight concave corner — which the
- * clearance cut can produce — cannot fold the ring over itself.
+ * Close the zero-area seams earcut leaves in a cap: it drops exactly collinear
+ * and coincident vertices, which Clipper's integer coordinates do produce where
+ * a foot cuts a vent hole. Every edge without a counterpart belongs to a loop
+ * around such a seam, and a fan fills it.
  */
-function insetRingForSolidSide(
-  ring: readonly THREE.Vector2[],
-  isHole: boolean,
-  distanceMm: number,
-): THREE.Vector2[] {
-  const inset = insetConvexPolygon(ring as THREE.Vector2[], isHole ? -distanceMm : distanceMm);
-  if (inset.length !== ring.length) return ring.map((p) => p.clone());
+function closeCapSeams(indices: number[], vertexCount: number): void {
+  const edges = new Set<number>();
+  for (let i = 0; i < indices.length; i += 3) {
+    for (let e = 0; e < 3; e += 1) {
+      edges.add(indices[i + e] * vertexCount + indices[i + ((e + 1) % 3)]);
+    }
+  }
 
-  const maxShift = Math.max(distanceMm * 4, 1e-4);
-  return inset.map((point, index) => {
-    const dx = point.x - ring[index].x;
-    const dy = point.y - ring[index].y;
-    const length = Math.hypot(dx, dy);
-    if (length <= maxShift || length === 0) return point;
-    const scale = maxShift / length;
-    return new THREE.Vector2(ring[index].x + dx * scale, ring[index].y + dy * scale);
-  });
+  const missing = new Map<number, number[]>();
+  for (const edge of edges) {
+    const from = Math.floor(edge / vertexCount);
+    const to = edge % vertexCount;
+    if (edges.has(to * vertexCount + from)) continue;
+    const targets = missing.get(to);
+    if (targets) targets.push(from);
+    else missing.set(to, [from]);
+  }
+
+  for (const [start, targets] of missing) {
+    while (targets.length > 0) {
+      const loop = [start];
+      let vertex = targets.pop();
+      while (vertex !== undefined && vertex !== start) {
+        loop.push(vertex);
+        vertex = missing.get(vertex)?.pop();
+      }
+      for (let i = 1; i < loop.length - 1; i += 1) indices.push(loop[0], loop[i], loop[i + 1]);
+    }
+  }
 }
 
 /**
@@ -68,10 +82,13 @@ function insetRingForSolidSide(
  * the footprint moved inward by the chamfer, so the outer wall flares out toward
  * the top. Holes flare the other way — the bottom face opens up around the
  * clearance cut, which keeps the 1 mm gap to the model at every height.
+ *
+ * Rings in `verticalRings` (matched by identity) keep their outline at both faces.
  */
 export function generateChamferedBaseFromPolygons(
   polys: readonly PolygonWithHoles[],
   settings: Pick<RaftSettings, 'thickness' | 'chamferAngle'>,
+  verticalRings?: ReadonlySet<readonly THREE.Vector2[]>,
 ): THREE.Mesh {
   const thickness = Math.max(0, settings.thickness);
   const rings = footprintRings(polys);
@@ -102,14 +119,16 @@ export function generateChamferedBaseFromPolygons(
 
   // Bottom block: same layout, moved toward the solid by the chamfer.
   const bottomBase = vertexCount;
-  for (const poly of polys) {
-    for (const point of insetRingForSolidSide(poly.outer, false, inset)) {
-      positions.push(point.x, point.y, 0);
-    }
-    for (const hole of poly.holes) {
-      for (const point of insetRingForSolidSide(hole, true, inset)) {
-        positions.push(point.x, point.y, 0);
-      }
+  const bottomRing = (ring: THREE.Vector2[], isHole: boolean) => (
+    verticalRings?.has(ring) ? ring : insetRingForSolidSide(ring, isHole, inset)
+  );
+  const bottomPolys: PolygonWithHoles[] = polys.map((poly) => ({
+    outer: bottomRing(poly.outer, false),
+    holes: poly.holes.map((hole) => bottomRing(hole, true)),
+  }));
+  for (const poly of bottomPolys) {
+    for (const ring of [poly.outer, ...poly.holes]) {
+      for (const point of ring) positions.push(point.x, point.y, 0);
     }
   }
 
@@ -144,7 +163,8 @@ export function generateChamferedBaseFromPolygons(
     }
   }
 
-  for (const { poly, outerStart, holeStarts } of layouts) {
+  let hasSeams = false;
+  layouts.forEach(({ poly, outerStart, holeStarts }, polyIndex) => {
     // triangulateShape numbers its result over [outer, hole0, hole1, ...]; map
     // that layout back onto this polygon's vertices once.
     const contourToVertex: number[] = [];
@@ -155,15 +175,38 @@ export function generateChamferedBaseFromPolygons(
       }
     }
 
-    for (const triangle of THREE.ShapeUtils.triangulateShape(poly.outer, poly.holes)) {
-      const mapped = triangle.map((index) => contourToVertex[index]);
-      if (mapped.some((index) => index === undefined)) continue;
+    const topCap = THREE.ShapeUtils.triangulateShape(poly.outer, poly.holes);
+    let bottomCap = topCap;
+    if (poly.holes.some((hole) => verticalRings?.has(hole))) {
+      // Vertical and chamfered rings shift against each other, so the top's
+      // triangles could fold over at the bottom. A chamfer that crosses itself
+      // cannot be tiled, and keeps the top's triangles.
+      const { outer, holes } = bottomPolys[polyIndex];
+      const ownCap = THREE.ShapeUtils.triangulateShape(outer, holes);
+      const points = [outer, ...holes].flat();
+      const covered = ownCap.reduce(
+        (sum, triangle) => sum + Math.abs(signedArea2d(triangle.map((index) => points[index]))),
+        0,
+      );
+      if (Math.abs(covered - polygonSetAreaMm2([bottomPolys[polyIndex]])) < 1e-3) bottomCap = ownCap;
 
-      indices.push(mapped[0], mapped[1], mapped[2]);
-      // Bottom cap, reversed winding, same vertices in the bottom block.
-      indices.push(bottomBase + mapped[0], bottomBase + mapped[2], bottomBase + mapped[1]);
+      const fullCap = points.length + 2 * holes.length - 2;
+      if (topCap.length < fullCap || bottomCap.length < fullCap) hasSeams = true;
     }
-  }
+
+    const pushCapTriangle = (triangle: number[] | undefined, base: number, reversed: boolean) => {
+      const mapped = triangle?.map((index) => contourToVertex[index]);
+      if (!mapped || mapped.some((index) => index === undefined)) return;
+      const [a, b, c] = mapped;
+      if (reversed) indices.push(base + a, base + c, base + b);
+      else indices.push(base + a, base + b, base + c);
+    };
+    for (let i = 0; i < Math.max(topCap.length, bottomCap.length); i += 1) {
+      pushCapTriangle(topCap[i], 0, false);
+      pushCapTriangle(bottomCap[i], bottomBase, true);
+    }
+  });
+  if (hasSeams) closeCapSeams(indices, positions.length / 3);
 
   if (!positions.every((value) => Number.isFinite(value))) {
     return new THREE.Mesh(new THREE.BufferGeometry());
@@ -255,6 +298,8 @@ export function buildRaftFootprintMeshes(args: {
   circles: readonly SupportBaseCircle[];
   raft: RaftSettings;
   clearance?: readonly PolygonWithHoles[] | null;
+  /** Feet that stand on the raft without shaping its footprint; vent holes spare them too. */
+  feet?: readonly SupportBaseCircle[];
 }): RaftFootprintMeshes {
   const { circles, raft } = args;
   const footprint = computeRaftFootprintPolygons({
@@ -270,15 +315,23 @@ export function buildRaftFootprintMeshes(args: {
 
   let baseMesh: THREE.Mesh | null = null;
   if (raft.bottomMode === 'solid') {
-    baseMesh = untrimmed
-      ? generateChamferedBase(footprint[0].outer, {
-        thickness: raft.thickness,
-        chamferAngle: raft.chamferAngle,
-      })
-      : generateChamferedBaseFromPolygons(footprint, {
-        thickness: raft.thickness,
-        chamferAngle: raft.chamferAngle,
-      });
+    const ventHoles = raft.ventHolesEnabled
+      ? computeRaftVentHoles({ footprint, feet: [...circles, ...(args.feet ?? [])], raft })
+      : [];
+    if (ventHoles.some((holes) => holes.length > 0)) {
+      const { plate, verticalRings } = cutRaftVentHoles(footprint, ventHoles);
+      baseMesh = generateChamferedBaseFromPolygons(plate, raft, verticalRings);
+    } else {
+      baseMesh = untrimmed
+        ? generateChamferedBase(footprint[0].outer, {
+          thickness: raft.thickness,
+          chamferAngle: raft.chamferAngle,
+        })
+        : generateChamferedBaseFromPolygons(footprint, {
+          thickness: raft.thickness,
+          chamferAngle: raft.chamferAngle,
+        });
+    }
   }
 
   let wallMesh: THREE.Mesh | null = null;

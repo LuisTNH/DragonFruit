@@ -9,13 +9,15 @@ Rafts improve adhesion and support stability, especially in resin workflows.
 3. Tune **thickness** and **chamfer angle** for removal behavior.
 4. Tune wall options (**enabled**, height, thickness).
 5. Tune crenelation settings (gap width/spacing) for suction relief behavior.
-6. If using line bottom mode, tune **line width** and **line height**.
-7. Review raft footprint around all active rooted supports.
+6. In solid mode, switch on **vent holes** to let resin drain through the plate, and set
+   their diameter and spacing. The plate stays closed under every support foot.
+7. If using line bottom mode, tune **line width** and **line height**.
+8. Review raft footprint around all active rooted supports.
 
 ## What DragonFruit computes
 
 - Raft footprint from support roots.
-- Chamfered base geometry (solid mode).
+- Chamfered base geometry (solid mode), with optional vent holes.
 - Optional perimeter wall with configurable crenelation behavior.
 - Line-network raft geometry in line mode.
 

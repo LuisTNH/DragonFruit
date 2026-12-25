@@ -18,6 +18,7 @@ import { resolveSegmentEndpoints, type ShaftEntity } from '@/supports/SupportPri
 import { raftBandTopMm } from '@/supports/Rafts/Crenelated/geometry/computeRaftFootprint';
 import { collectModelPlateFootprint, type PlateFootprintSource } from '@/supports/Rafts/Crenelated/geometry/modelPlateFootprint';
 import { buildRaftMeshesForCircles } from '@/supports/Rafts/Crenelated/geometry/buildRaftMeshesForCircles';
+import { collectRaftBaseCirclesByModel } from '@/supports/Rafts/Crenelated/raftFootprintCircles';
 import type { RaftSettings, SupportBaseCircle } from '@/supports/Rafts/Crenelated/RaftTypes';
 import { calculateDiskThickness } from '@/supports/SupportPrimitives/ContactDisk/contactDiskUtils';
 import { getBezierPointAtT } from '@/supports/Curves/BezierUtils';
@@ -324,12 +325,14 @@ export function computeSupportAndRaftResinMl({
       raftBandTopMm(raftSettings),
     );
 
+    const feetByModel = collectRaftBaseCirclesByModel(supportState);
+
     let raftMm3 = 0;
-    for (const circles of rootsByModel.values()) {
+    for (const [modelId, circles] of rootsByModel) {
       if (circles.length === 0) continue;
       // The exporter's own meshes, measured: this is where the chamfer, the
       // crenelated wall and the line-mode beam network stop being approximations.
-      for (const mesh of buildRaftMeshesForCircles({ circles, raft: raftSettings, clearance })) {
+      for (const mesh of buildRaftMeshesForCircles({ circles, raft: raftSettings, clearance, feet: feetByModel.get(modelId) })) {
         raftMm3 += geometryVolumeMm3(mesh.geometry);
         mesh.geometry.dispose();
       }

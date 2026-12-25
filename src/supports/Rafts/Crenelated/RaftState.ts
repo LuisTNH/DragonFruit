@@ -1,5 +1,6 @@
 import { RaftSettings } from './RaftTypes';
 import { DEFAULT_RAFT_SETTINGS } from './RaftDefaults';
+import { clamp } from '@/utils/math';
 
 let currentRaftSettings: RaftSettings = { ...DEFAULT_RAFT_SETTINGS };
 
@@ -11,9 +12,31 @@ let wasManuallyModifiedInSession = false;
 
 const FOOTPRINT_BORDER_MARGIN_MAX_MM = 0.05;
 
+export const VENT_HOLE_DIAMETER_MIN_MM = 2;
+export const VENT_HOLE_DIAMETER_MAX_MM = 10;
+export const VENT_HOLE_SPACING_MAX_MM = 30;
+/** Least plate left between two neighbouring vent holes. */
+export const VENT_HOLE_MIN_BRIDGE_MM = 1;
+
+function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
 function normalizeRaftSettings(settings: RaftSettings): RaftSettings {
+  const ventHoleDiameterMm = clamp(
+    finiteOr(settings.ventHoleDiameterMm, DEFAULT_RAFT_SETTINGS.ventHoleDiameterMm),
+    VENT_HOLE_DIAMETER_MIN_MM,
+    VENT_HOLE_DIAMETER_MAX_MM,
+  );
   return {
     ...settings,
+    ventHolesEnabled: settings.ventHolesEnabled ?? DEFAULT_RAFT_SETTINGS.ventHolesEnabled,
+    ventHoleDiameterMm,
+    ventHoleSpacingMm: clamp(
+      finiteOr(settings.ventHoleSpacingMm, DEFAULT_RAFT_SETTINGS.ventHoleSpacingMm),
+      ventHoleDiameterMm + VENT_HOLE_MIN_BRIDGE_MM,
+      VENT_HOLE_SPACING_MAX_MM,
+    ),
     footprintBorderMargin: Math.min(
       FOOTPRINT_BORDER_MARGIN_MAX_MM,
       Math.max(0, settings.footprintBorderMargin ?? DEFAULT_RAFT_SETTINGS.footprintBorderMargin),

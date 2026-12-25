@@ -8,7 +8,7 @@ DragonFruit raft generation produces a sacrificial base derived from support roo
    (see [Model clearance](#model-clearance)).
 2. Compute a footprint per cluster from its circles (convex hull + margin).
 3. Cut whatever the model still covers out of those footprints.
-4. Generate the chamfered base plate.
+4. Generate the chamfered base plate, with vent holes if they are switched on.
 5. Optionally generate a perimeter wall (crenelated where configured).
 
 ## Design intent
@@ -55,6 +55,47 @@ the raft is trimmed where the model stands:
   clusters. A beam passing within half a beam width of the clearance counts as in
   the way, since its own width would overlap it.
 
+## Vent holes
+
+Holes through the solid plate let resin drain and relieve suction. They are off by
+default (`ventHolesEnabled`) and exist only in the `solid` bottom mode. The
+footprint, the wall and line mode never change.
+
+| Setting | Default | Range |
+|---|---|---|
+| `ventHoleDiameterMm` | 3 | 2 to 10 |
+| `ventHoleSpacingMm` (centre to centre) | 6 | diameter + 1 to 30 |
+
+`normalizeRaftSettings` in `RaftState.ts` fills in and clamps the values, so raft
+settings stored without them still load.
+
+- **Grid.** Square and axis-aligned, one per footprint polygon, with a grid point at
+  the centre of that polygon's bounding box. The feet are sorted before they cut, so
+  the order the supports were placed in does not matter.
+- **Edge.** A hole exists only if its whole circle keeps `max(2, wall thickness +
+  chamfer inset + 0.5)` mm from the outline and from every model cut-out (the wall
+  counts only when it is on). It also keeps 0.5 mm from the plate's bottom outline:
+  the chamfer is mitred, so a corner of a cut-out reaches further there than the inset.
+- **Feet.** Every support foot plus 0.3 mm is subtracted. A foot narrows the holes it
+  touches instead of removing them, so a densely supported raft still vents. A small
+  foot in the middle of a large hole keeps a separate patch of plate.
+- **Remnants.** What a foot leaves is opened with a 0.4 mm disc, which closes
+  everything narrower than 0.8 mm. Parts under 1.5 mm² are dropped.
+- **Walls are vertical.** Holes in a `PolygonWithHoles` normally flare toward the
+  bottom to clear a model. `generateChamferedBaseFromPolygons` keeps the rings passed
+  as `verticalRings` straight and triangulates the bottom cap of such a plate on its own.
+
+`computeRaftVentHoles` returns the holes per footprint polygon and `cutRaftVentHoles`
+turns them into the plate that `buildRaftFootprintMeshes` hands to the generator.
+
+A type with an inline root (a stump) has no `Roots` record, so the exporter, the slicer
+and the resin estimate do not see it in the footprint circles. They pass such bases as
+`feet`, which keeps the plate closed under them without changing the footprint.
+
+Triangulation grows faster than linearly with the number of holes. A 200 × 120 mm
+raft at the default spacing has about 600 holes; small holes at a tight spacing on a
+raft that size reach several thousand and stall the viewport.
+
 ## Where it lives
 
 | File | Role |
@@ -64,6 +105,8 @@ the raft is trimmed where the model stands:
 | `src/supports/Rafts/Crenelated/geometry/polygonSet2d.ts` | Clipper-backed set algebra: `PolygonWithHoles`, `unionPolygonSets`, `differencePolygonSets`, `offsetPolygonSet`, `polygonsFromPolyTree`, `polygonSetToShapes`, `polygonSetAreaMm2` |
 | `src/supports/Rafts/Crenelated/geometry/computeRaftFootprint.ts` | `computeRaftFootprintPolygons` (hull minus clearance), `inflateModelPlateClearance`, `raftSolidHeightMm`, `raftChamferInsetMm`, `raftDynamicMarginMm`, `raftBandTopMm`, `raftWallBaseHeightMm` |
 | `src/supports/Rafts/Crenelated/geometry/generateRaftFromFootprint.ts` | `buildRaftFootprintMeshes` (the shared seam: footprint + base + wall), `generateChamferedBaseFromPolygons`, `generateWallFromPolygons`, `isUntrimmedFootprint` |
+| `src/supports/Rafts/Crenelated/geometry/raftVentHoles.ts` | `computeRaftVentHoles`, `cutRaftVentHoles` |
+| `src/supports/Rafts/Crenelated/geometry/insetRingForSolidSide.ts` | `insetRingForSolidSide` — the chamfer inset with a clamped miter, shared by the base and the vent holes |
 | `src/supports/Rafts/Crenelated/geometry/offsetRingResolvingFolds.ts` | `offsetRingResolvingFolds` — offset of a concave ring that keeps one point per vertex, for the crenelated wall |
 | `src/supports/Rafts/Crenelated/geometry/generateUnionedLineRaftMesh.ts` | line-mode beam network; `filterLineRaftEdges` drops the beams the model is in the way of |
 
@@ -85,7 +128,8 @@ beams live there too; they used to be built inline in the exporter.
   one convex ring (`isUntrimmedFootprint`) goes through `generateChamferedBase`,
   `generateCrenelatedWallManual` and `generatePerimeterWall` unchanged, so scenes
   whose models are lifted off the plate render exactly as before. Only a trimmed
-  set (holes or several lobes) reaches the set-aware builders. A cut that only
+  set (holes or several lobes) or a plate with vent holes reaches the set-aware
+  builders. A cut that only
   notches the ring leaves it single but concave; the wall then switches to
   `offsetRingResolvingFolds` (see below), and a convex hull never does.
 - **Trimmed walls follow outer rings only.** The clearance cut is not the raft's
@@ -124,6 +168,8 @@ beams live there too; they used to be built inline in the exporter.
 - Watertight output for export paths: `generateChamferedBaseFromPolygons` builds
   closed shells (every edge shared by two triangles), covered by
   `geometry/__tests__/raftPlateClearance.test.ts`.
+- Vent holes: watertight plate, volume lower by exactly hole area times thickness, and
+  the distances above, covered by `geometry/__tests__/raftVentHoles.test.ts`.
 - The trimmed raft never intersects the model it clears, asserted with
   point-to-triangle distances in the same test file.
 

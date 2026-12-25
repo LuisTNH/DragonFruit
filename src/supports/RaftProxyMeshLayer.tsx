@@ -257,6 +257,9 @@ function buildRaftSignature(raft: RaftSettings): string {
     raft.crenulationSpacing,
     raft.lineWidthMm,
     raft.lineHeightMm,
+    raft.ventHolesEnabled ? 1 : 0,
+    raft.ventHoleDiameterMm,
+    raft.ventHoleSpacingMm,
   ].join('|');
 }
 

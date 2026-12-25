@@ -18,6 +18,7 @@ import { getSnapshot } from '@/supports/state';
 import { SUPPORT_COLLECTION_KEYS } from '@/supports/supportTypeRegistry';
 import { getRaftSettings, getRaftSettingsForModel } from '@/supports/Rafts/Crenelated/RaftState';
 import { buildRaftFootprintMeshes } from '@/supports/Rafts/Crenelated/geometry/generateRaftFromFootprint';
+import { collectRaftBaseCirclesByModel } from '@/supports/Rafts/Crenelated/raftFootprintCircles';
 import { collectModelPlateFootprint } from '@/supports/Rafts/Crenelated/geometry/modelPlateFootprint';
 import { inflateModelPlateClearance, raftBandTopMm } from '@/supports/Rafts/Crenelated/geometry/computeRaftFootprint';
 import { filterLineRaftEdges, generateUnionedLineRaftMesh } from '@/supports/Rafts/Crenelated/geometry/generateUnionedLineRaftMesh';
@@ -986,6 +987,7 @@ export class ExportManager {
         }
 
         const clearanceTargets = (sceneContext?.models ?? []).filter((model) => model.visible);
+        const feetByModel = collectRaftBaseCirclesByModel(supportState, { fallbackModelKey: '__orphan__' });
 
         for (const [modelKey, roots] of rootsByModel) {
           if (roots.length === 0) continue;
@@ -1003,7 +1005,12 @@ export class ExportManager {
           // The raft keeps clear of any model standing on the plate, so the
           // exported solid matches the viewport (and the slice).
           const clearance = collectModelPlateFootprint(clearanceTargets, raftBandTopMm(raftSettings));
-          const parts = buildRaftFootprintMeshes({ circles, raft: raftSettings, clearance });
+          const parts = buildRaftFootprintMeshes({
+            circles,
+            raft: raftSettings,
+            clearance,
+            feet: feetByModel.get(modelKey),
+          });
           if (!parts.baseMesh && parts.footprint.length === 0) continue;
 
           const raftGroup = new THREE.Group();

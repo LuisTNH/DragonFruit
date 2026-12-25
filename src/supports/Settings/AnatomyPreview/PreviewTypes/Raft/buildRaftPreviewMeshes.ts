@@ -18,6 +18,8 @@ export function buildRaftPreviewMeshes(args: {
 
     const isThicknessFocus = focusKey === 'raft.thickness';
     const isChamferFocus = focusKey === 'raft.chamferAngle';
+    const isVentHoleFocus = focusKey === 'raft.ventHoleDiameterMm' || focusKey === 'raft.ventHoleSpacingMm';
+    const isBaseFocus = isThicknessFocus || isChamferFocus || isVentHoleFocus;
 
     const isLineWidthFocus = focusKey === 'raft.lineWidthMm';
     const isLineHeightFocus = focusKey === 'raft.lineHeightMm';
@@ -31,7 +33,7 @@ export function buildRaftPreviewMeshes(args: {
     if (args.raftSettings.bottomMode === 'solid') {
         const baseColor = isWallFocus
             ? args.colors.dim
-            : isThicknessFocus || isChamferFocus
+            : isBaseFocus
                 ? args.colors.highlight
                 : isRaftFocus
                     ? args.colors.dim
@@ -39,7 +41,7 @@ export function buildRaftPreviewMeshes(args: {
 
         const wallColor = isWallFocus
             ? args.colors.highlight
-            : isThicknessFocus || isChamferFocus
+            : isBaseFocus
                 ? args.colors.dim
                 : isRaftFocus
                     ? args.colors.dim

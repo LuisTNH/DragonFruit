@@ -15,6 +15,7 @@ import { getRaftSettings } from '@/supports/Rafts/Crenelated/RaftState';
 import { collectModelPlateFootprint, type PlateFootprintSource } from '@/supports/Rafts/Crenelated/geometry/modelPlateFootprint';
 import { raftBandTopMm } from '@/supports/Rafts/Crenelated/geometry/computeRaftFootprint';
 import { buildRaftMeshesForCircles } from '@/supports/Rafts/Crenelated/geometry/buildRaftMeshesForCircles';
+import { collectRaftBaseCirclesByModel } from '@/supports/Rafts/Crenelated/raftFootprintCircles';
 import type { ContactDisk, Segment, Vec3 } from '@/supports/types';
 import { getFinalSocketPosition } from '@/supports/SupportPrimitives/ContactCone/contactConeUtils';
 import { calculateDiskThickness, getDiskCenter, getDiskRotation } from '@/supports/SupportPrimitives/ContactDisk/contactDiskUtils';
@@ -1041,12 +1042,14 @@ export function buildSupportAndRaftWorldTriangles(
       raftBandTopMm(raft),
     );
 
-    for (const circles of rootsByModel.values()) {
+    const feetByModel = collectRaftBaseCirclesByModel(supportState);
+
+    for (const [modelKey, circles] of rootsByModel) {
       if (circles.length === 0) continue;
 
       // The one raft builder: base (or line beams) then wall, as the estimate
       // measures them. A model in the way drops whole beams, never cuts them.
-      for (const mesh of buildRaftMeshesForCircles({ circles, raft, clearance })) {
+      for (const mesh of buildRaftMeshesForCircles({ circles, raft, clearance, feet: feetByModel.get(modelKey) })) {
         appendGeometryTriangles(sink, mesh.geometry);
       }
     }

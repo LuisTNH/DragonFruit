@@ -2,6 +2,12 @@
 
 import React from 'react';
 import { RaftSettings } from '../../Rafts/Crenelated/RaftTypes';
+import {
+    VENT_HOLE_DIAMETER_MAX_MM,
+    VENT_HOLE_DIAMETER_MIN_MM,
+    VENT_HOLE_MIN_BRIDGE_MM,
+    VENT_HOLE_SPACING_MAX_MM,
+} from '../../Rafts/Crenelated/RaftState';
 import { NumberInput } from '@/components/ui/NumberInput';
 import { useLingui } from '@lingui/react';
 import { msg } from '@lingui/core/macro';
@@ -120,12 +126,20 @@ export function RaftSettingsCard({ settings, onChange, activeModelId, selectedMo
                     <ModeButton active={settings.bottomMode === 'line'} onClick={() => onChange({ bottomMode: 'line' })}>{_(msg({ message: 'Line', comment: 'Raft bottom mode. One of three narrow buttons: Off / Solid / Line.' }))}</ModeButton>
                 </div>
                 {settings.bottomMode === 'solid' && (
-                    <ToggleButton
-                        checked={isWallEnabled}
-                        onChange={() => onChange({ wallEnabled: !isWallEnabled })}
-                        label={_(msg`Wall`)}
-                        tone="secondary"
-                    />
+                    <>
+                        <ToggleButton
+                            checked={isWallEnabled}
+                            onChange={() => onChange({ wallEnabled: !isWallEnabled })}
+                            label={_(msg`Wall`)}
+                            tone="secondary"
+                        />
+                        <ToggleButton
+                            checked={settings.ventHolesEnabled}
+                            onChange={() => onChange({ ventHolesEnabled: !settings.ventHolesEnabled })}
+                            label={_(msg`Vent Holes`)}
+                            tone="secondary"
+                        />
+                    </>
                 )}
             </div>
 
@@ -182,6 +196,41 @@ export function RaftSettingsCard({ settings, onChange, activeModelId, selectedMo
                                     <NumberInput
                                         value={settings.lineHeightMm}
                                         onChange={(val) => onChange({ lineHeightMm: val })}
+                                        step={0.1}
+                                        showStepper={false}
+                                        className={compactInputClass}
+                                    />
+                                    {unitHint('mm')}
+                                </div>
+                            </label>
+                        </>
+                    )}
+
+                    {settings.bottomMode === 'solid' && settings.ventHolesEnabled && (
+                        <>
+                            <label className="flex flex-col gap-0.5" {...makeFocusHandlers('raft.ventHoleDiameterMm')}>
+                                <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>{_(msg`Hole Diameter`)}</span>
+                                <div className="relative">
+                                    <NumberInput
+                                        value={settings.ventHoleDiameterMm}
+                                        onChange={(val) => onChange({ ventHoleDiameterMm: val })}
+                                        min={VENT_HOLE_DIAMETER_MIN_MM}
+                                        max={VENT_HOLE_DIAMETER_MAX_MM}
+                                        step={0.1}
+                                        showStepper={false}
+                                        className={compactInputClass}
+                                    />
+                                    {unitHint('mm')}
+                                </div>
+                            </label>
+                            <label className="flex flex-col gap-0.5" {...makeFocusHandlers('raft.ventHoleSpacingMm')}>
+                                <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>{_(msg`Hole Spacing`)}</span>
+                                <div className="relative">
+                                    <NumberInput
+                                        value={settings.ventHoleSpacingMm}
+                                        onChange={(val) => onChange({ ventHoleSpacingMm: val })}
+                                        min={settings.ventHoleDiameterMm + VENT_HOLE_MIN_BRIDGE_MM}
+                                        max={VENT_HOLE_SPACING_MAX_MM}
                                         step={0.1}
                                         showStepper={false}
                                         className={compactInputClass}

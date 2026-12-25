@@ -71,7 +71,7 @@ type ClipperApi = {
   ClipType: { ctUnion: number; ctDifference: number };
   PolyType: { ptSubject: number; ptClip: number };
   PolyFillType: { pftNonZero: number };
-  JoinType: { jtMiter: number };
+  JoinType: { jtMiter: number; jtRound: number };
   EndType: { etClosedPolygon: number };
   Clipper: new () => {
     StrictlySimple: boolean;
@@ -165,17 +165,20 @@ export function differencePolygonSets(
 /**
  * Offset a polygon set by `deltaMm` (positive grows the solid). Unlike the
  * per-vertex inset used for convex rings this resolves self-intersections, so it
- * is safe on the concave clearance cut and on holes.
+ * is safe on the concave clearance cut and on holes. `'round'` offsets by a true
+ * disc, where a miter overshoots at sharp corners.
  */
 export function offsetPolygonSet(
   polys: readonly PolygonWithHoles[],
   deltaMm: number,
+  join: 'miter' | 'round' = 'miter',
 ): PolygonWithHoles[] {
   const paths = polygonSetPaths(polys);
   if (paths.length === 0) return [];
 
   const co = new Clipper.ClipperOffset(2, 2);
-  co.AddPaths(paths, Clipper.JoinType.jtMiter, Clipper.EndType.etClosedPolygon);
+  const joinType = join === 'round' ? Clipper.JoinType.jtRound : Clipper.JoinType.jtMiter;
+  co.AddPaths(paths, joinType, Clipper.EndType.etClosedPolygon);
 
   const solution: IntPoint[][] = [];
   co.Execute(solution, deltaMm * CLIPPER_SCALE);
